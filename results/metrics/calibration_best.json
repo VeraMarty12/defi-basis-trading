@@ -1,0 +1,30 @@
+{
+  "selected": {
+    "lookback_hours": 336,
+    "entry_apr": 0.02,
+    "exit_apr": -0.1,
+    "lev_top": 4.0
+  },
+  "score": {
+    "median_sharpe": 4.716511467519481,
+    "median_return": 0.051246060228873125,
+    "median_drawdown": -0.005795783055759007,
+    "median_exposure": 0.9798981856154549,
+    "median_fee_drag": 0.011866157241431672
+  },
+  "filters": {
+    "min_exposure": 0.25,
+    "max_drawdown": 0.1
+  },
+  "n_grid_points": 36,
+  "n_feasible": 36,
+  "window": [
+    "2022-01-01T00:00:00+00:00",
+    "2025-07-01T00:00:00+00:00"
+  ],
+  "symbols": [
+    "BTCUSDT",
+    "ETHUSDT",
+    "SOLUSDT"
+  ]
+}

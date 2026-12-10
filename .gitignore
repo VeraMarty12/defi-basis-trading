@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Data cache: re-created by `python scripts/fetch_data.py` (about 130 MB).
+# The processed quality report and every result artefact ARE tracked.
+data/
+!data/README.md
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

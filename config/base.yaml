@@ -1,0 +1,45 @@
+data:
+  symbols: [BTCUSDT, ETHUSDT, SOLUSDT]
+  start: "2022-01-01"
+  stress_end: "2024-01-01"
+  in_sample_end: "2025-07-01"
+  end: "2026-12-01"
+  fidelity: "1h"
+  lending_pool_id: "aa70268e-4b52-42bf-a116-608b370f9501"
+  lending_pool_label: "Aave V3 USDC (Ethereum)"
+  max_abs_basis_bps: 100.0   # drop bars where |spot/perp - 1| > 1%: bad prints, not market moves
+
+costs:
+  spot_fee: 0.0010        # Binance spot taker, VIP0
+  perp_fee: 0.0005        # Binance USDT-M taker, VIP0
+  slippage_bps: 1.0       # per-leg slippage on top of the taker fee
+
+baseline:
+  initial_balance: 1000.0
+  target_leverage: 3.0
+  min_leverage: 1.0
+  max_leverage: 5.0
+  venue_max_leverage: 10.0
+
+improved:
+  initial_balance: 1000.0
+  lookback_hours: 168
+  entry_apr: 0.01
+  exit_apr: -0.03
+  lev_base: 3.0
+  lev_top: 3.0
+  tier_apr1: 0.15
+  tier_apr2: 0.30
+  tier_hysteresis: 0.01
+  min_tier_hold_h: 168
+  min_invested_h: 168
+  min_flat_h: 72
+  band: 2.0
+  rebalance_cooldown_h: 24
+  venue_max_leverage: 10.0
+
+grid:
+  lookback_hours: [168, 336]
+  entry_apr: [0.0, 0.01, 0.02]
+  exit_apr: [-0.03, -0.06, -0.10]
+  lev_top: [3.0, 4.0]

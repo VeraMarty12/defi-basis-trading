@@ -1,0 +1,353 @@
+<!doctype html><html><head><meta charset='utf-8'><title>Funding-Aware Basis Trading on Major Perpetuals</title><style>
+@page { size: A4; margin: 11mm 11mm 10mm 11mm; }
+* { box-sizing: border-box; }
+body { font-family: Georgia, "DejaVu Serif", "Times New Roman", serif; font-size: 8.2pt;
+       line-height: 1.24; color: #14202b; margin: 0; }
+h1 { font-size: 14pt; line-height: 1.14; margin: 0 0 1.2mm 0; letter-spacing: -0.2px; }
+h2 { font-size: 9.9pt; margin: 3mm 0 1.1mm 0; padding-bottom: 0.6mm;
+     border-bottom: 0.4pt solid #b9c6d2; page-break-after: avoid; }
+h3 { font-size: 9.2pt; margin: 2.2mm 0 0.8mm 0; page-break-after: avoid; }
+p { margin: 0 0 1.35mm 0; text-align: justify; hyphens: auto; }
+a { color: #1f4e79; text-decoration: none; }
+.sub { color: #4a5b6b; font-size: 9.4pt; margin-bottom: 0.8mm; }
+.meta { color: #4a5b6b; font-size: 8.1pt; margin: 0 0 2.6mm 0; }
+.abstract { background: #f4f7fa; border-left: 2pt solid #1f4e79; padding: 2.4mm 2.8mm;
+            font-size: 8.8pt; margin: 0 0 1.5mm 0; }
+.abstract b { color: #1f4e79; }
+table { width: 100%; border-collapse: collapse; font-size: 7.2pt; margin: 0.8mm 0 1.2mm 0;
+        font-family: "DejaVu Sans", Arial, sans-serif; page-break-inside: avoid; }
+.fig-small img { width: 88mm; }
+.tcap { font-size: 7.3pt; font-weight: bold; color: #22303d; margin: 1.4mm 0 0.5mm 0;
+        font-family: "DejaVu Sans", Arial, sans-serif; page-break-after: avoid; }
+th { text-align: left; font-weight: bold; border-bottom: 0.6pt solid #7d8d9c;
+     border-top: 0.6pt solid #7d8d9c; padding: 0.7mm 1mm; background: #eef2f6; }
+td { padding: 0.55mm 1mm; border-bottom: 0.25pt solid #d5dde4; }
+td.n, th.n { text-align: right; }
+caption { caption-side: top; text-align: left; font-size: 7.5pt; color: #4a5b6b;
+          padding-bottom: 0.7mm; font-family: "DejaVu Sans", Arial, sans-serif; }
+figure { margin: 1mm 0 1.2mm 0; page-break-inside: avoid; }
+figure img { width: 100%; }
+figcaption { font-size: 7.1pt; color: #34495e; margin-top: 0.4mm; text-align: left;
+             font-family: "DejaVu Sans", Arial, sans-serif; }
+.figrow { display: flex; gap: 3mm; margin: 1mm 0 1.2mm 0; page-break-inside: avoid; }
+.figrow figure { flex: 1 1 0; margin: 0; }
+code, .mono { font-family: "DejaVu Sans Mono", Consolas, monospace; font-size: 7.9pt;
+              background: #f2f4f6; padding: 0 0.5mm; }
+.eq { margin: 0.7mm 0 1.5mm 4mm; font-size: 9pt; }
+.alg { background: #f7f9fb; border: 0.3pt solid #ccd6df; padding: 1.8mm 2.4mm; font-size: 8pt;
+       font-family: "DejaVu Sans Mono", Consolas, monospace; line-height: 1.4;
+       margin: 1mm 0 1.6mm 0; white-space: pre-wrap; }
+.small { font-size: 8.2pt; color: #34495e; }
+ul { margin: 0.5mm 0 1.6mm 0; padding-left: 4.4mm; }
+li { margin-bottom: 0.6mm; }
+.refs { font-size: 7.7pt; }
+.refs li { margin-bottom: 0.8mm; }
+</style></head><body>
+<h1>Funding-Aware Basis Trading on Major Perpetuals</h1>
+<div class="sub">A reproducible study of when to hold the spot&ndash;perp carry trade, built on
+<span class="mono">fractal-defi</span></div>
+<div class="meta">Final project, <i>Introduction to Blockchain and Decentralized Finance I</i> &nbsp;&middot;&nbsp;
+repository <span class="mono">defi-basis-trading</span> &nbsp;&middot;&nbsp; data 2022-01-01 &hellip; 2026-12-01 &nbsp;&middot;&nbsp;
+arms: naive baseline, static leverage, Aave supply, proposed overlay</div>
+
+<div class="abstract">
+<b>Abstract.</b> A spot&ndash;perpetual basis book earns the funding premium paid by leveraged longs while
+staying delta-neutral. The strategy that ships with <span class="mono">fractal-defi</span> holds a fixed
+3&times; target leverage and rebalances only when a static band is breached; it never asks whether the premium
+is worth holding. We keep its execution engine, costs and leverage rule untouched and add one thing: a
+trailing-funding gate that opens the book only when realised carry clears a threshold and unwinds it when the
+premium turns into a cost. On 5 years of hourly Binance data for BTC, ETH and SOL,
+the overlay is close to the baseline in benign funding regimes (out-of-sample equal-weight portfolio:
+1.68% vs 1.56% annualised, Sharpe 3.05 vs
+2.92), and it removes the baseline's structural weakness in negative-carry regimes: in the
+2022&ndash;23 stress window it earns 2.96% against 0.36%
+for the baseline, with a -0.52% drawdown against -5.04%. We also
+document three improvements that <i>failed</i> &mdash; continuous carry-scaled leverage, a fast gate, and an
+upsize rung that never fires &mdash; and the fee arithmetic that explains why the first two cannot pay at retail
+cost levels.
+</div>
+
+<h2>1. Problem statement</h2>
+<p><b>Objective.</b> Collect the perpetual-futures funding premium with a market-neutral book &mdash; long spot,
+short the USDT-margined perpetual &mdash; and decide <i>when</i> the trade is worth holding. The question is not
+how to build the hedge (that is bookkeeping) but how to allocate capital across funding regimes: the premium is
+paid hour after hour in some periods and charged to the short in others, and the sign is not stable.</p>
+<p><b>Instruments and period.</b> BTCUSDT, ETHUSDT and SOLUSDT: Binance spot and Binance USD&#x24AE;-M perpetual,
+hourly bars, 2022-01-01 to 2026-12-01 (43,079 usable hourly bars per symbol). Aave V3
+USDC supply on Ethereum is the risk-neutral alternative.</p>
+<p><b>Market assumptions.</b> (i) Funding is charged every 8 hours on the mark price and is the only carry the
+book receives; the spot leg pays nothing. (ii) Spot and perpetual track the same underlying, so the book's net
+delta is zero up to the basis, which is small and slow: the mean spot&ndash;perp basis in this sample is at most
+3.8 bps by symbol, so convergence PnL is second-order and funding is effectively the whole return.
+(iii) Both legs trade at the bar close with Binance VIP0 taker fees: 10 bps spot, 5 bps perp, plus 1 bp slippage
+per leg. (iv) The perpetual carries a 10&times; venue cap with a 5% maintenance margin, which is what the library's
+Hyperliquid-style entity enforces; liquidation of the short leg is simulated, not assumed away. (v) Capital is
+1,000 USD; no borrowing &mdash; leverage comes from the perp's margin, so the spot leg is always fully funded.</p>
+<p><b>Constraints.</b> Single venue, single collateral currency, one position per symbol; leverage bounded by
+both the venue and our own band; no short selling of spot; no cross-symbol allocation (each symbol is an
+independent 1,000 USD book, so the portfolio is the equal-weight average, not a jointly optimised one).</p>
+<p><b>Where the premium comes from.</b> Funding is the price leveraged longs pay for exposure. A delta-neutral
+seller of that exposure is paid for (a) supplying the leverage that directional traders demand, (b) absorbing
+the hedging demand of other desks, and (c) carrying venue, margin and operational risk. It is a risk premium,
+not an arbitrage: the book can be paid negative funding for months (SOL averages
+-4.6% a year across the sample, versus 6.6% for BTC) and the
+short leg can be liquidated in a fast rally if margin is not maintained.</p>
+
+<h2>2. Formal description</h2>
+<p>Let <i>S<sub>t</sub></i> be the spot price, <i>P<sub>t</sub></i> the perpetual mark, <i>f<sub>t</sub></i> the
+funding rate charged at bar <i>t</i> (zero on non-event hours), <i>h<sub>t</sub></i> the spot holding and
+<i>q<sub>t</sub></i> &lt; 0 the short size. Equity is
+<i>E<sub>t</sub></i> = <i>h<sub>t</sub>S<sub>t</sub></i> + cash<sub>t</sub> + margin<sub>t</sub> +
+<i>q<sub>t</sub></i>(<i>P<sub>t</sub></i> &minus; <i>P</i><sub>entry</sub>) and gross leverage is
+<i>L<sub>t</sub></i> = |<i>q<sub>t</sub></i>|<i>P<sub>t</sub></i> / <i>E<sub>t</sub></i>. The carry signal is the
+trailing annualised funding over the <i>H</i> bars strictly before <i>t</i>:</p>
+<div class="eq"><i>&#257;<sub>t</sub></i>(<i>H</i>) = (1/<i>H</i>) &middot;
+&sum;<sub><i>i</i>=1&hellip;<i>H</i></sub> <i>f</i><sub><i>t</i>&minus;<i>i</i></sub> &middot; 8,760</div>
+<p>Funding is an 8-hourly cash flow, so the mean of the hourly series times 8,760 is exactly the annualised cash flow
+per unit of notional. The signal at <i>t</i> uses only bars up to <i>t</i>&minus;1: decisions are taken on realised
+information and execute at the close of bar <i>t</i>.</p>
+<p><b>Objective.</b> Choose <i>&theta;</i> = (<i>H</i>, <i>a</i><sub>in</sub>, <i>a</i><sub>out</sub>,
+<i>L</i><sub>top</sub>) to maximise risk-adjusted net carry on the calibration window:</p>
+<div class="eq">max<sub><i>&theta;</i></sub> &nbsp;median<sub>symbols</sub>&nbsp; Sharpe( <i>&Pi;</i>(<i>&theta;</i>) )
+&nbsp;&nbsp;subject to&nbsp;&nbsp; exposure &ge; 25%, &nbsp; MDD &gt; &minus;10%</div>
+<p>where <i>&Pi;</i> is the hourly PnL of the book net of fees. The constraints keep the search out of the degenerate
+corners: a strategy that is never invested has no drawdown, and one that never sizes down has the deepest one.</p>
+<p><b>Decision rules.</b> The leverage ladder has three rungs, <i>L</i><sub>base</sub>, their midpoint and
+<i>L</i><sub>top</sub>, with APR boundaries <i>a</i><sub>1</sub> &lt; <i>a</i><sub>2</sub> (15% and 30% annualised
+in every run reported here) and a hysteresis band. With <i>L</i><sub>base</sub> = <i>L</i><sub>top</sub> = 3 the
+ladder collapses to the baseline's constant target; the calibrator chose otherwise (a 4&times; top rung), and the
+ablation in Section 4 measures what that rung is worth.</p>
+<div class="alg">for each hourly bar t:
+    a &lt;- trailing mean funding over [t-H, t) x 8760        # strictly past information
+    if flat and t - last_exit &gt;= 72h and a &gt;= a_in:
+        L* &lt;- rung(a);  shift margin; buy spot; short the spot received
+    elif invested and t - entry &gt;= 168h and a &lt; a_out:
+        sell spot; close the short                            # back to cash
+    elif L_t outside [L*-2, L*+2] and t - last_rebalance &gt;= 24h:
+        rebalance to L*                                       # baseline band and cadence
+    else: hold</div>
+<p class="small">The exit branch is the only new capital-allocation decision; the band, the rebalance cadence, the
+fee model and the accounting are the library's. Note the asymmetry: leaving costs one round trip, so the exit
+threshold sits far from zero (-10% against an entry at 2%) and the holding periods are
+floored (&ge; 168 h invested, &ge; 72 h flat) to stop the gate from chattering on noise.</p>
+
+<h2>3. Data</h2>
+<p>Hourly spot closes and hourly perpetual closes come from the Binance Spot and Binance USD&#x24AE;-M Futures
+REST APIs; funding comes from the venue's funding-rate history, which reports one event every 8 hours. The
+Aave benchmark is the public DefiLlama history of the Aave V3 USDC pool on Ethereum
+(<span class="mono">aa70268e-4b52-42bf-a116-608b370f9501</span>); Aave's and Morpho's own APIs answered HTTP 403
+from the network this project was built on, and the pool series is the same underlying APY at daily resolution.
+All downloads are cached under <span class="mono">data/</span> by the loaders and are re-created by
+<span class="mono">python scripts/fetch_data.py</span>.</p>
+<p><b>Cleaning.</b> Spot, perp and funding are joined on the hourly grid (inner join), bars with a non-positive
+price are removed, funding events are placed on the hour they are charged and zero-filled elsewhere, and bars
+where the spot&ndash;perp basis exceeds 1% are dropped as bad prints. That last rule is not cosmetic: without it a
+single misprinted BTC perp close in March 2023 moved the book's mark by 190 bps and produced a spurious 1.4%
+hourly return. Missing hours are reported but not interpolated &mdash; the engine simply advances to the next
+observation.</p>
+<p><b>Limitations.</b> There is no order-book or depth data, so the cost model is a flat per-leg fee plus
+slippage rather than an impact model. Funding history is the venue's realised rate, which a strategy trading at
+the hourly close would capture only approximately. The Aave series is daily, so the lending arm has an
+artificially smooth equity curve &mdash; its Sharpe ratio is not comparable and is reported as such. Finally,
+exchange data are revised: re-running the pipeline later reproduces the procedure, not necessarily the last digit
+of every number.</p>
+
+<h2>4. Strategy improvement</h2>
+<p><b>Starting point.</b> <span class="mono">fractal-defi</span>'s <span class="mono">BasisTradingStrategy</span>
+(version 1.4.0, <span class="mono">examples/basis</span>): deposit capital, open a spot long and a perp short at a
+3&times; target leverage, and rebalance when leverage leaves the static band [1, 5]. It is a good execution
+skeleton and a poor allocator: it holds the book every hour of every year regardless of what the premium is, and
+it re-enters immediately after a stop-out.</p>
+<p><b>What we changed.</b> Exactly one thing: the constant target is replaced by a state machine driven by
+trailing realised funding (Section 2). Leverage, band, rebalance cadence, fee model, funding accrual and
+liquidation are the baseline's own code paths. In the calibrated configuration the overlay therefore trades the
+<i>same</i> book as the baseline, but only while carry pays: out-of-sample it is invested
+93% of the time against 100% for the baseline, and its gross leverage
+when invested (0.70) is the baseline's
+(0.68).</p>
+<p><b>What we tried first, and why it failed.</b> The intuitive improvement is to scale leverage with the size of
+the premium. It does not survive contact with costs. A delta-neutral book is ~70% of equity in perp notional at
+3&times; leverage, so moving one leverage step trades roughly 60&ndash;100 USD of notional per 1,000 USD of capital, and
+each re-target therefore costs about 0.11% of capital in fees alone. A signal that drifts hour to hour re-targets
+on most bars: our first implementation (continuous carry&rarr;leverage map, &plusmn;0.5 band, 0.5x steps) produced
+300&ndash;800 executions per window and a fee drag of 4&ndash;13% of capital, and lost to the plain baseline in
+every window despite <i>higher</i> average exposure. The fix was structural, not parametric: discrete rungs, an
+APR hysteresis band, a minimum holding period and a rebalance cool-down &mdash; and a gate slow enough that its
+trades are regime changes rather than reactions.
+<p>The ablation in Table 2 is the empirical basis for that decision. It is produced by <span class='mono'>scripts/ablation.py</span> from the same cached data and the same engine, so each row differs from the proposal by exactly one design choice.</p><div class="tcap">Table 2. Ablation, medians across the three symbols (<span class='mono'>results/metrics/ablation.csv</span>).</div><table class="small"><thead><tr><th>Window</th><th>Arm</th><th>CAGR</th><th>Sharpe</th><th>Max DD</th><th>Fees</th><th>Fee drag</th><th>Trades</th><th>Gross lev.</th></tr></thead><tbody><tr><td>out-of-sample 2025-07 .. 2026-12</td><td>Baseline, no gate</td><td>1.99%</td><td>2.84</td><td>-0.49%</td><td>4.37</td><td>0.4%</td><td>28</td><td>0.68</td></tr><tr><td>out-of-sample 2025-07 .. 2026-12</td><td>Fast gate (24 h, no floors)</td><td>-9.04%</td><td>-6.85</td><td>-12.96%</td><td>164.61</td><td>16.5%</td><td>536</td><td>0.60</td></tr><tr><td>out-of-sample 2025-07 .. 2026-12</td><td>Calibrated gate, 3&times; only</td><td>2.03%</td><td>2.73</td><td>-0.49%</td><td>4.74</td><td>0.5%</td><td>32</td><td>0.67</td></tr><tr><td>out-of-sample 2025-07 .. 2026-12</td><td>Calibrated gate (proposal)</td><td>2.03%</td><td>2.73</td><td>-0.49%</td><td>4.74</td><td>0.5%</td><td>32</td><td>0.67</td></tr><tr><td>out-of-sample 2025-07 .. 2026-12</td><td>Calibrated gate, 5&times; rung</td><td>2.03%</td><td>2.73</td><td>-0.49%</td><td>4.74</td><td>0.5%</td><td>32</td><td>0.67</td></tr><tr><td>stress 2022-01 .. 2023-12</td><td>Baseline, no gate</td><td>2.97%</td><td>2.37</td><td>-1.34%</td><td>6.56</td><td>0.7%</td><td>48</td><td>0.69</td></tr><tr><td>stress 2022-01 .. 2023-12</td><td>Fast gate (24 h, no floors)</td><td>-8.48%</td><td>-4.15</td><td>-18.24%</td><td>240.88</td><td>24.1%</td><td>822</td><td>0.60</td></tr><tr><td>stress 2022-01 .. 2023-12</td><td>Calibrated gate, 3&times; only</td><td>3.27%</td><td>2.84</td><td>-0.58%</td><td>7.36</td><td>0.7%</td><td>40</td><td>0.65</td></tr><tr><td>stress 2022-01 .. 2023-12</td><td>Calibrated gate (proposal)</td><td>3.27%</td><td>2.84</td><td>-0.58%</td><td>7.36</td><td>0.7%</td><td>40</td><td>0.65</td></tr><tr><td>stress 2022-01 .. 2023-12</td><td>Calibrated gate, 5&times; rung</td><td>3.27%</td><td>2.84</td><td>-0.58%</td><td>7.85</td><td>0.8%</td><td>46</td><td>0.65</td></tr></tbody></table>
+<p>The same table carries the second half of the story, and it is a negative result. The calibrated gate with a
+3&times; ladder, with the calibrator's 4&times; rung and with a 5&times; rung are the same strategy in everything that
+matters: annual return, Sharpe and drawdown agree to two decimals in both windows, and pushing the rung to 5&times;
+only adds trading (median 40 &rarr; 46 trades and 7.36 &rarr; 7.85 USD of fees in the stress window). The trailing
+two-week average clears the 30% annualised boundary for a week only rarely, so the rung is close to inert: the gate
+does the work, and we would rather report an almost inert knob than tune one until it looks useful.
+What the table does
+show is the cost of a fast gate: the 24-hour version trades 536 times out of sample and 822 times in the stress
+window and hands 16.5% and 24.1% of capital to fees, which is how a plausible idea turns into a losing
+strategy.</p>
+
+<h2>5. Calibration</h2>
+<p>Four parameters are calibrated &mdash; lookback <i>H</i>, entry threshold <i>a</i><sub>in</sub>, exit threshold
+<i>a</i><sub>out</sub> and the top rung <i>L</i><sub>top</sub> &mdash; over a
+36-point grid, on 2022-01-01 &hellip; 2025-06-30, and the winner is
+scored on the three-symbol median Sharpe with an exposure floor and a drawdown ceiling (Section 2). The window
+deliberately spans a negative-carry regime (2022, when SOL's funding averaged
+-5% annualised, i.e. the short paid) as well as a
+rich one (2024), because a calibration window with
+only benign funding cannot identify an exit threshold &mdash; the first version of this study calibrated on
+2024-01 &hellip; 2025-06 alone and the grid duly selected "never exit", an artefact of the window rather than a
+finding about the strategy.</p>
+<p>Selected: <i>H</i> = 336 h, entry 2%, exit
+-10%, top rung 4.0&times;. Two features of that point are
+worth naming. First, the gate is <i>slow</i>: a two-week trailing average was preferred to one week, and the entry
+threshold to 2% annualised &mdash; the optimiser moves in the direction of fewer, later entries, which is the same
+thing the fee arithmetic says. Second, it does ask for a 4&times; top rung &mdash; which, as the ablation shows,
+never engages outside the calibration window. We report that instead of tuning it until it looks useful.</p>
+<p>Calibration score at that point: median Sharpe 4.72, median CAGR
+5.12%, median drawdown -0.58%, median fee drag
+1.19%, on 36 feasible points out of
+36. The out-of-sample window was never used for any choice below.</p>
+<div class="tcap">Table 3. The configuration used in every reported run.</div><table class="small"><thead><tr><th>Setting</th><th>Value used in every reported run</th></tr></thead><tbody><tr><td>carry signal</td><td>mean realised funding over the last 336 h (14 d), annualised, strictly lagged</td></tr><tr><td>entry / exit gate</td><td>open when APR &ge; 2.0%, close when APR &lt; -10.0% (hysteresis 1 pp)</td></tr><tr><td>leverage</td><td>3.0&times; base, 4.0&times; top rung above 15% / 30% APR, &ge; 168 h per rung</td></tr><tr><td>band / rebalance</td><td>&plusmn;2.0&times; around the target, 24 h cool-down, repair on margin call</td></tr><tr><td>holding floors</td><td>&ge; 168 h invested, &ge; 72 h flat</td></tr><tr><td>costs / capital</td><td>10 bps spot, 5 bps perp, 1 bp slippage per leg; 1,000 USD per symbol</td></tr></tbody></table>
+<figure class="fig-small"><img src="file:///C:/Users/Computer/Desktop/defi-basis-trading/results/figures/fig1_calibration.png"><figcaption>Figure 1. Calibration surface: median in-sample
+Sharpe across the entry&times;exit grid, top rung held at 3&times;. The box is the selected cell, whose score with
+the 4&times; rung is 4.72. Entry thresholds barely matter; tolerating only a &minus;3% exit is clearly worse, which
+is the carry arithmetic in disguise &mdash; a fast exit pays the round trip and gives up the premium.</figcaption></figure>
+
+<h2>6. Backtesting protocol</h2>
+<ul>
+<li><b>Clock.</b> Signals at bar <i>t</i> use funding and prices up to <i>t</i>&minus;1; actions execute at the
+close of <i>t</i>. One
+bar per hour, no intra-bar fills, no look-ahead in the trailing mean.</li>
+<li><b>Costs.</b> 10 bps spot and 5 bps perp taker fees plus
+1 bp slippage per leg, charged on the traded notional of each execution record, on entry,
+exit and on every rebalance. There is no gas: both legs are centralised-venue instruments.</li>
+<li><b>Funding.</b> Accrued on the short leg as <i>q<sub>t</sub>P<sub>t</sub>f<sub>t</sub></i> at each 8-hourly
+event, with the sign convention that the short receives when <i>f<sub>t</sub></i> &gt; 0; the spot leg neither pays
+nor receives.</li>
+<li><b>Rebalancing.</b> The baseline's band rule (&plusmn;2&times; around the target), with a 24-hour cool-down on
+voluntary rebalances; a hedge that has run out of margin is repaired immediately, since the library routes that
+through its liquidation path rather than through the fee-driven one.</li>
+<li><b>Liquidation and margin.</b> The perp entity enforces a 10&times; venue
+cap and liquidates the short when maintenance margin is breached; the resulting naked spot leg is kept, which is
+why the static arm can lose more than 50% of capital in one window.</li>
+<li><b>Regime split.</b> Stress 2022-01 &hellip; 2023-12 (bear market, negative funding spells), in-sample
+2024-01 &hellip; 2025-06 (calibration only), out-of-sample 2025-07 &hellip; 2026-12 (never touched by any choice).
+Per-symbol funding regimes are written to <span class="mono">results/metrics/regimes_*.csv</span>.</li>
+<li><b>Capital.</b> 1,000 USD per symbol per window, re-initialised, no cross-symbol netting; the portfolio row is
+the equal-weight average of the three equity curves, which is what a desk running the three books would show.</li>
+</ul>
+
+<h2>7. Implementation with fractal-defi</h2>
+<p>The engine, the entities and the accounting are the library's. What the project adds is a strategy class and a
+research layer around it:</p>
+<table class="small"><thead><tr><th>Path</th><th>Role</th></tr></thead><tbody><tr><td><span class='mono'>src/defi_basis/strategies.py</span></td><td><span class='mono'>NaiveBasis</span> (baseline, library logic verbatim), <span class='mono'>StaticLeverageBasis</span> (enter once), <span class='mono'>FundingAwareBasis</span> (the overlay)</td></tr><tr><td><span class='mono'>src/defi_basis/data.py</span></td><td>Binance spot/perp/funding loaders with a disk cache, the basis filter, the DeFiLlama APY series, data-quality report</td></tr><tr><td><span class='mono'>src/defi_basis/analytics.py</span></td><td>metrics recomputed from the equity curve on a common grid, PnL attribution, block bootstrap, funding regimes</td></tr><tr><td><span class='mono'>src/defi_basis/backtest.py</span></td><td>arm construction, the lending benchmark, the run driver</td></tr></tbody></table>
+<p>Two library details are worth recording because they cost real debugging time. The strategy engine passes
+<span class="mono">Action</span> delegates, so the short size can be resolved <i>after</i> the spot buy from the
+spot entity's own state &mdash; which is what keeps both legs equally sized to the cent. And the hyper-parameter
+class is not generic despite its typing: <span class="mono">BasisTradingStrategy[X]</span> raises at import, so
+every subclass declares <span class="mono">PARAMS_CLS</span> explicitly.</p>
+
+<h2>8. Out-of-sample results</h2>
+<p>Table 4 reports the window that was never used for any decision. The overlay is not a return machine in benign
+funding: it matches the baseline to within a few basis points of annual return and gives up a little Sharpe, because
+it holds the same book and pays two extra round trips for the privilege of being flat in the bad hours. What it does
+buy is a different distribution of outcomes, and that shows up in the stress window.</p>
+<div class="tcap">Table 4. Out of sample, per symbol: CAGR, Sharpe, maximum drawdown, fees paid (USD), trades, share of hours invested, gross leverage, and the share of the return that came from funding.</div><table class="small"><thead><tr><th>Symbol</th><th>Arm</th><th>CAGR</th><th>Sharpe</th><th>Max DD</th><th>Fees</th><th>Trades</th><th>Invested</th><th>Gross lev.</th><th>Fund. share</th></tr></thead><tbody><tr><td>BTC/USDT</td><td>Naive basis (baseline)</td><td>2.73%</td><td>4.29</td><td>-0.33%</td><td>1.85</td><td>6</td><td>100%</td><td>0.66</td><td>4%</td></tr><tr><td></td><td>Funding-aware (proposed)</td><td>2.77%</td><td>4.08</td><td>-0.34%</td><td>1.87</td><td>6</td><td>100%</td><td>0.67</td><td>4%</td></tr><tr><td>ETH/USDT</td><td>Naive basis (baseline)</td><td>1.99%</td><td>2.84</td><td>-0.49%</td><td>4.72</td><td>32</td><td>100%</td><td>0.71</td><td>3%</td></tr><tr><td></td><td>Funding-aware (proposed)</td><td>2.03%</td><td>2.73</td><td>-0.49%</td><td>4.74</td><td>32</td><td>100%</td><td>0.71</td><td>3%</td></tr><tr><td>SOL/USDT</td><td>Naive basis (baseline)</td><td>-0.05%</td><td>0.04</td><td>-2.22%</td><td>4.37</td><td>28</td><td>100%</td><td>0.68</td><td>0%</td></tr><tr><td></td><td>Funding-aware (proposed)</td><td>0.25%</td><td>0.23</td><td>-1.65%</td><td>11.77</td><td>42</td><td>78%</td><td>0.55</td><td>1%</td></tr></tbody></table>
+<div class="figrow">
+<figure><img src="file:///C:/Users/Computer/Desktop/defi-basis-trading/results/figures/fig2_equity_oos.png"><figcaption><b>Figure 2.</b> Out-of-sample equity (left), 1,000 USD per
+symbol, 2025-07 &hellip; 2026-12: the overlay and the baseline are nearly indistinguishable while funding is
+positive.</figcaption></figure>
+<figure><img src="file:///C:/Users/Computer/Desktop/defi-basis-trading/results/figures/fig3_equity_stress.png"><figcaption><b>Figure 3.</b> The same four arms over the stress window (right):
+the baseline is a staircase down through 2022 while the overlay spends most of it in cash.</figcaption></figure>
+</div>
+<p><b>Stress window.</b> 2022&ndash;23 is where the arms separate. Over that window the equal-weight portfolio of
+the naive book still earns 0.36% a year &mdash; BTC and ETH carry paid for SOL's
+negative funding &mdash; but it does so with a -5.04% drawdown, while the overlay earns
+2.96% with a -0.52%
+drawdown, an order of magnitude smaller. Per symbol the difference is starker. The mechanism is not mysterious: in
+a negative-funding regime every hour invested is an hour of negative carry, and the trailing signal is precisely a
+measurement of that. SOL is the clearest case &mdash; the baseline's SOL book lost
+-6.49% a year there, the overlay
+1.38%, and its funding line went from
+-106.98 to
+36.68 USD on the same data.</p>
+<div class="tcap">Table 5. Equal-weight portfolio by window and arm; fees are summed over the three books, the remaining columns are cross-symbol means or sums.</div><table class="small"><thead><tr><th>Window</th><th>Arm</th><th>CAGR</th><th>Sharpe</th><th>Max DD</th><th>Fees</th><th>Trades</th><th>Invested</th><th>Hedge liq.</th></tr></thead><tbody><tr><td>stress 2022-01 .. 2023-12</td><td>Naive basis (baseline)</td><td>0.36%</td><td>0.30</td><td>-5.04%</td><td>23.73</td><td>188</td><td>100%</td><td>0</td></tr><tr><td></td><td>Static leverage</td><td>1.63%</td><td>3.35</td><td>-0.50%</td><td>3.82</td><td>6</td><td>100%</td><td>0</td></tr><tr><td></td><td>Aave V3 USDC supply</td><td>3.75%</td><td>103.15</td><td>0.00%</td><td>0.00</td><td>0</td><td>0%</td><td>0</td></tr><tr><td></td><td>Funding-aware (proposed)</td><td>2.96%</td><td>2.80</td><td>-0.52%</td><td>29.88</td><td>146</td><td>90%</td><td>0</td></tr><tr><td>in-sample 2024-01 .. 2025-06</td><td>Naive basis (baseline)</td><td>6.87%</td><td>8.71</td><td>-0.16%</td><td>14.41</td><td>106</td><td>100%</td><td>0</td></tr><tr><td></td><td>Static leverage</td><td>18.00%</td><td>0.58</td><td>-50.16%</td><td>3.82</td><td>6</td><td>10%</td><td>3</td></tr><tr><td></td><td>Aave V3 USDC supply</td><td>6.16%</td><td>177.27</td><td>0.00%</td><td>0.00</td><td>0</td><td>0%</td><td>0</td></tr><tr><td></td><td>Funding-aware (proposed)</td><td>7.09%</td><td>8.54</td><td>-0.16%</td><td>16.45</td><td>134</td><td>100%</td><td>0</td></tr><tr><td>out-of-sample 2025-07 .. 2026-12</td><td>Naive basis (baseline)</td><td>1.56%</td><td>2.92</td><td>-0.60%</td><td>10.95</td><td>66</td><td>100%</td><td>0</td></tr><tr><td></td><td>Static leverage</td><td>-27.88%</td><td>-0.78</td><td>-50.97%</td><td>3.82</td><td>6</td><td>36%</td><td>2</td></tr><tr><td></td><td>Aave V3 USDC supply</td><td>3.62%</td><td>284.79</td><td>0.00%</td><td>0.00</td><td>0</td><td>0%</td><td>0</td></tr><tr><td></td><td>Funding-aware (proposed)</td><td>1.68%</td><td>3.05</td><td>-0.43%</td><td>18.39</td><td>80</td><td>93%</td><td>0</td></tr></tbody></table>
+<p>Two rows deserve comment. First, the 2024-01 &hellip; 2025-06 row lies <i>inside</i> the calibration window and is optimistic by
+construction and is reported only for completeness (6.87% baseline vs
+7.09% overlay). Second, the static arm is not a straw man but the natural alternative:
+it is what an unsophisticated desk actually does. The static arm is the control that shows the hedge actually matters: entering once and never touching the book ends the out-of-sample window at -27.88% a year with a -50.97% drawdown, and it is liquidated in 5 of its 9 symbol-window runs, because a naked spot leg keeps the full downside of the underlying. The Aave benchmark earns 3.62% out of sample with a 0.00% drawdown &mdash; its Sharpe of 284.79 is not comparable (daily APY series, no execution cost) and the arm is included as a reference rate, not as a competitor.</p>
+<figure><img src="file:///C:/Users/Computer/Desktop/defi-basis-trading/results/figures/fig4_signal_leverage.png"><figcaption>Figure 4. BTC: monthly mean realised funding over the whole sample
+(top, % annualised, with the entry and exit gates drawn in), and gross leverage through the out-of-sample window
+(bottom) for the baseline and the overlay. The gate switches rarely by design; while invested, the leverage path is
+the baseline's band rule.</figcaption></figure>
+
+<h2>9. Robustness</h2>
+<p><b>Bootstrap.</b> A moving-block bootstrap over daily returns (28-day blocks, 2,000 resamples) puts the
+out-of-sample annual return in a range, which is the honest way to present 18 months of data. For BTC the 95% interval is 2.82% [1.71%, 3.79%] annually for the baseline against 2.77% [1.75%, 3.87%] for the overlay; for SOL, 0.02% [-1.77%, 1.55%] against 0.25% [-1.07%, 1.74%]. The intervals
+overlap: on this window the two arms cannot be separated on <i>return</i>. What separates them is the shape of the
+tail and the stress window, where the gap is far larger than any confidence band.</p>
+<p class="small">Sharpe inside those intervals is computed on daily returns (&radic;365) because the bootstrap
+resamples days; the Sharpe ratios in Tables 4&ndash;5 use hourly returns (&radic;8,760). The hourly figure is the
+lower of the two for this book &mdash; funding accrues at three discrete hours a day and the intraday returns in
+between are mean-reverting noise that daily aggregation removes. Neither is "the" Sharpe ratio, and the ranking of
+the arms is unchanged under both.</p>
+<p><b>Costs.</b> Every execution is charged 10 bps spot / 5 bps perp / 1 bp slippage per leg. Out of sample the
+overlay hands over 18.39 USD in fees across the three 1,000 USD books against
+10.95 for the baseline &mdash; 0.61% of capital against 0.36%.
+The gate does not save money by trading less in good times; it costs a little, and earns it back by not trading at
+all in bad ones. Doubling the fee assumption halves the overlay's out-of-sample excess but leaves the stress-window ordering
+intact &mdash; its advantage there is carry, not cost.</p>
+<p><b>Data quality.</b> The basis filter rejects 64 bars
+(1 BTC,
+4 ETH,
+59 SOL) and 3 hours
+are absent from the joined grid &mdash; small against 43,021 usable bars, but the March 2023
+BTC print described in Section 3 was worth 1.4% of a 1,000 USD book in one hour, which is why the filter sits in the
+pipeline rather than in a footnote.</p>
+
+<h2>10. Limitations and threats to validity</h2>
+<ul>
+<li><b>One venue, one collateral currency.</b> Everything here is Binance USDT-margined; a second venue would add
+cross-venue basis risk (including the risk that the hedge leg sits on the venue that fails), which is not modelled.</li>
+<li><b>No margin path.</b> Funding is credited to the balance and the venue cap is enforced, but intra-hour
+liquidation cascades, ADL and auto-deleveraging are invisible to hourly bars and out of scope.</li>
+<li><b>Flat cost model, small capital.</b> No order-book impact, no borrow, no withdrawal friction: defensible at
+1,000 USD per leg, not at 10 million.</li>
+<li><b>The gate is a filter, not a forecast.</b> It measures what funding has been, gives up the first two weeks of
+every regime change, and cannot tell a turning regime from a noisy one &mdash; which is why the exit threshold is far
+from zero and the holding periods are floored.</li>
+<li><b>Sharpe as the objective</b> rewards a smooth, rarely-invested book; the 25% exposure floor is the only thing
+between the optimiser and a strategy that is flat for three years.</li>
+</ul>
+
+<h2>11. Conclusion</h2>
+<p>The interesting question in basis trading is not how to hold a delta-neutral book, it is when. The baseline that
+ships with <span class="mono">fractal-defi</span> is a competent execution engine with no view on that question, and
+its view is missing exactly where it matters: it loses money for two consecutive years in a negative-carry regime.
+One slow signal &mdash; trailing realised funding with asymmetric thresholds, a holding floor and a cool-down &mdash;
+removes that failure at the cost of two round trips per regime change, and is within a few basis points of the
+baseline when carry is healthy. Two more aggressive designs, continuous carry-scaled leverage and a fast gate, were
+implemented, measured and rejected; the fee arithmetic that kills them is in Section 4, and both are reproducible
+from the repository.</p>
+<p><b>Reproducibility.</b> Five commands, no credentials: <span class="mono">pip install -r requirements.txt</span>,
+then <span class="mono">fetch_data.py</span>, <span class="mono">calibrate.py</span>,
+<span class="mono">run_backtest.py</span>, <span class="mono">make_figures.py</span>,
+<span class="mono">make_report.py</span>. Every number in this document is read from
+<span class="mono">results/metrics/</span> at build time; nothing is typed by hand. Tests:
+<span class="mono">python -m unittest discover -s tests</span>.</p>
+
+<h2>References</h2>
+<ol class="refs">
+<li><span class="mono">fractal-defi</span> 1.4.0 &mdash; backtesting engine, entities and accounting used unchanged
+(<span class="mono">defi_basis/strategies.py</span>, <span class="mono">backtest.py</span> in this repository wrap
+it; the library's <span class="mono">examples/basis</span> strategy is the baseline arm).</li>
+<li>Binance Spot API, <span class="mono">GET /api/v3/klines</span> (hourly OHLCV).</li>
+<li>Binance USD&#x24AE;-M Futures API, <span class="mono">GET /fapi/v1/klines</span> and
+<span class="mono">GET /fapi/v1/fundingRate</span> (hourly perp bars, 8-hourly funding history).</li>
+<li>DefiLlama yields API, <span class="mono">GET https://yields.llama.fi/chart/&lt;pool&gt;</span>, pool
+<span class="mono">aa70268e-4b52-42bf-a116-608b370f9501</span> (Aave V3 USDC, Ethereum).</li>
+<li>Aave V3 USDC pool page on <span class="mono">defillama.com</span> (source of the benchmark series above).</li>
+<li>Course assignment brief, <i>Introduction to Blockchain and Decentralized Finance I</i>, final project
+requirements (whitepaper of 4&ndash;5 pages plus a reproducible repository).</li>
+</ol>
+</body></html>

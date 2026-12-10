@@ -1,0 +1,9 @@
+# Runtime dependencies of the project (versions verified on Python 3.12).
+# fractal-defi pulls in the backtest engine; mlflow arrives with it but is unused by the code here.
+fractal-defi==1.4.0
+pandas==3.1.2
+numpy==2.5.5
+matplotlib==3.11.2
+PyYAML==6.0.4
+requests==2.34.2
+scipy==1.18.1
